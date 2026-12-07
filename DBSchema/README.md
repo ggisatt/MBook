@@ -10,7 +10,7 @@ MBook 数据库建表脚本，按文件名顺序执行。
 | `003_tags.sql` | 标签 | 001 |
 | `004_transactions.sql` | 流水 | 001、002 |
 | `005_transaction_tags.sql` | 流水↔标签 | 003、004 |
-| `006_seed_categories.sql` | 初始分类 | 002 |
+| `006_insert_data.sql` | 初始分类 | 002 |
 
 顺序不能乱：外键要求被引用的表先存在。
 
