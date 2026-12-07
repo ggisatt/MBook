@@ -1,0 +1,30 @@
+"""接口的输入输出模型包（Pydantic）。
+
+与 models 的区别
+-----------------
+models  对应数据库列，包含 password_hash 等内部字段；
+schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
+
+拆分原则
+--------
+按业务域分文件，与 api/ 下的路由一一对应：
+
+    auth.py         认证：注册 / 登录 / 用户信息
+    category.py     （待建）分类
+    transaction.py  （待建）流水
+    stats.py        （待建）统计
+
+新增接口时
+----------
+1. 在本目录新建或补充对应文件
+2. 在下方 import 并加入 `__all__`
+"""
+
+from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
+
+__all__ = [
+    "RegisterIn",
+    "LoginIn",
+    "TokenOut",
+    "UserOut",
+]

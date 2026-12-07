@@ -4,7 +4,7 @@
 -- 注意：password_hash 是真实密码的哈希，仓库请保持 private
 
 -- ============================================================
--- 1. admin 账号
+-- 1. admin 账号 password:liurui
 -- ============================================================
 INSERT INTO users (email, password_hash, username, status)
 SELECT 'liur2143@gmail.com',

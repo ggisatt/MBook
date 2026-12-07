@@ -1,10 +1,14 @@
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from sqlalchemy import text
-from sqlmodel import Session
+from sqlmodel import Session, select
 
-from app.db import get_session
+from app.api.auth import router as auth_router
+from app.db import engine
+from app.models import Category
 
 app = FastAPI(title="MBook API", version="0.1.0")
+
+app.include_router(auth_router)
 
 
 @app.get("/api/health")
@@ -13,6 +17,12 @@ def health():
 
 
 @app.get("/api/db-check")
-def db_check(session: Session = Depends(get_session)):
-    row = session.execute(text("SELECT VERSION(), DATABASE()")).one()
-    return {"mysql_version": row[0], "database": row[1]}
+def db_check():
+    with Session(engine) as session:
+        row = session.execute(text("SELECT VERSION(), DATABASE()")).one()
+        count = session.exec(select(Category)).all()
+    return {
+        "mysql_version": row[0],
+        "database": row[1],
+        "categories": len(count),
+    }
