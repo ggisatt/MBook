@@ -1,18 +1,18 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
 from app.deps import get_current_user
+from app.errors import ApiError
 from app.models import Category, User
 from app.schemas.category import CategoryIn, CategoryOut, CategoryUpdate
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 
-# 每个用户最多可拥有的「未归档」自定义分类数量
 MAX_CUSTOM_CATEGORIES = 50
 
 
@@ -21,7 +21,6 @@ def _is_admin(user: User) -> bool:
 
 
 def _next_sort(session: Session, scope_ids: list[int]) -> int:
-    """取当前可见范围内最大的 sort，再加 10，保证新项排在最后。"""
     current = session.exec(
         select(func.max(Category.sort)).where(Category.user_id.in_(scope_ids))
     ).one()
@@ -53,17 +52,13 @@ def list_categories(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> list[Category]:
-    """列出可见分类：系统分类 + 指定用户（默认自己）的私有分类。
-
-    管理员可通过 user_id 查看任意用户的分类，或用 system_only 只看系统分类。
-    """
     if system_only:
         if not _is_admin(current):
-            raise HTTPException(status_code=403, detail="需要管理员权限")
+            raise ApiError(403, "ADMIN_REQUIRED", "需要管理员权限")
         scope_ids = [0]
     elif user_id is not None:
         if user_id != current.id and not _is_admin(current):
-            raise HTTPException(status_code=403, detail="需要管理员权限")
+            raise ApiError(403, "ADMIN_REQUIRED", "需要管理员权限")
         scope_ids = [0, user_id]
     else:
         scope_ids = [0, current.id]
@@ -90,19 +85,17 @@ def create_category(
 ) -> Category:
     name = payload.name.strip()
     if not name:
-        raise HTTPException(status_code=422, detail="分类名不能为空")
+        raise ApiError(422, "CATEGORY_NAME_EMPTY", "分类名不能为空")
 
-    # 决定归属
     if payload.user_id is not None:
         if not _is_admin(current):
-            raise HTTPException(status_code=403, detail="无权为其他用户创建分类")
+            raise ApiError(403, "CATEGORY_FORBIDDEN", "无权为其他用户创建分类")
         target_user_id = payload.user_id
     else:
         target_user_id = current.id
 
     scope_ids = [0, target_user_id]
 
-    # 数量上限（只算未归档的自定义分类，不含系统分类）
     if target_user_id != 0:
         count = session.exec(
             select(func.count())
@@ -113,13 +106,14 @@ def create_category(
             )
         ).one()
         if count >= MAX_CUSTOM_CATEGORIES:
-            raise HTTPException(
-                status_code=422,
-                detail=f"自定义分类已达上限（{MAX_CUSTOM_CATEGORIES} 个），可先归档不用的分类",
+            raise ApiError(
+                422,
+                "CATEGORY_LIMIT_REACHED",
+                f"自定义分类已达上限（{MAX_CUSTOM_CATEGORIES} 个），可先归档不用的分类",
             )
 
     if _name_exists(session, name, payload.type, scope_ids):
-        raise HTTPException(status_code=409, detail="已存在同名分类")
+        raise ApiError(409, "CATEGORY_NAME_TAKEN", "已存在同名分类")
 
     sort = payload.sort
     if sort is None:
@@ -138,29 +132,23 @@ def create_category(
         session.commit()
     except IntegrityError:
         session.rollback()
-        raise HTTPException(status_code=409, detail="已存在同名分类")
+        raise ApiError(409, "CATEGORY_NAME_TAKEN", "已存在同名分类")
     session.refresh(cat)
     return cat
 
 
 def _get_manageable(session: Session, cid: int, current: User) -> Category:
-    """取出分类并校验管理权限。
-
-    - 不存在       -> 404
-    - 别人的分类   -> 404（不暴露存在性）
-    - 系统分类     -> 仅管理员可管理，否则 403
-    """
     cat = session.get(Category, cid)
     if cat is None:
-        raise HTTPException(status_code=404, detail="分类不存在")
+        raise ApiError(404, "CATEGORY_NOT_FOUND", "分类不存在")
 
     if cat.user_id == 0:
         if not _is_admin(current):
-            raise HTTPException(status_code=403, detail="系统分类不可修改")
+            raise ApiError(403, "CATEGORY_SYSTEM_READONLY", "系统分类不可修改")
         return cat
 
     if cat.user_id != current.id and not _is_admin(current):
-        raise HTTPException(status_code=404, detail="分类不存在")
+        raise ApiError(404, "CATEGORY_NOT_FOUND", "分类不存在")
     return cat
 
 
@@ -176,15 +164,9 @@ def update_category(
     if payload.name is not None:
         name = payload.name.strip()
         if not name:
-            raise HTTPException(status_code=422, detail="分类名不能为空")
-        if _name_exists(
-            session,
-            name,
-            cat.type,
-            [0, cat.user_id],
-            exclude_id=cat.id,
-        ):
-            raise HTTPException(status_code=409, detail="已存在同名分类")
+            raise ApiError(422, "CATEGORY_NAME_EMPTY", "分类名不能为空")
+        if _name_exists(session, name, cat.type, [0, cat.user_id], exclude_id=cat.id):
+            raise ApiError(409, "CATEGORY_NAME_TAKEN", "已存在同名分类")
         cat.name = name
 
     if payload.icon is not None:
@@ -198,7 +180,7 @@ def update_category(
         session.commit()
     except IntegrityError:
         session.rollback()
-        raise HTTPException(status_code=409, detail="已存在同名分类")
+        raise ApiError(409, "CATEGORY_NAME_TAKEN", "已存在同名分类")
     session.refresh(cat)
     return cat
 
@@ -209,11 +191,7 @@ def delete_category(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> dict:
-    """删除分类。
-
-    被流水引用时无法物理删除（外键 RESTRICT），自动降级为归档。
-    返回 {"archived": true} 表示只是停用，{"archived": false} 表示已删除。
-    """
+    """删除分类；被流水引用时降级为归档。"""
     cat = _get_manageable(session, cid, current)
 
     session.delete(cat)
@@ -224,7 +202,7 @@ def delete_category(
         session.rollback()
         cat = session.get(Category, cid)
         if cat is None:
-            raise HTTPException(status_code=404, detail="分类不存在")
+            raise ApiError(404, "CATEGORY_NOT_FOUND", "分类不存在")
         cat.archived = 1
         session.commit()
         return {"archived": True}

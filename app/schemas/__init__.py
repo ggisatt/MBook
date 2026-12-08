@@ -13,7 +13,7 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
     category.py     分类：新建 / 修改 / 输出
     tag.py          标签：新建 / 输出
     transaction.py  流水：新建 / 修改 / 输出 / 分页
-    stats.py        （待建）统计
+    stats.py        统计：月度构成 / 趋势
 
 新增接口时
 ----------
@@ -23,6 +23,7 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
 
 from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
 from app.schemas.category import CategoryIn, CategoryOut, CategoryUpdate
+from app.schemas.stats import CategoryStat, MonthlyStats, TrendOut, TrendPoint
 from app.schemas.tag import TagIn, TagOut
 from app.schemas.transaction import (
     CategoryBrief,
@@ -53,4 +54,9 @@ __all__ = [
     "TransactionPage",
     "CategoryBrief",
     "TagBrief",
+    # stats
+    "MonthlyStats",
+    "CategoryStat",
+    "TrendOut",
+    "TrendPoint",
 ]

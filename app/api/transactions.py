@@ -1,13 +1,14 @@
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import bindparam, func, text, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.db import get_session
 from app.deps import get_current_user
+from app.errors import ApiError
 from app.models import Category, Tag, Transaction, User
 from app.models.base import now
 from app.schemas.transaction import (
@@ -27,31 +28,27 @@ MAX_LIMIT = 100
 DEFAULT_LIMIT = 20
 
 
-# ---------------------------------------------------------------- 校验工具
-
-
 def _check_day(day: date) -> None:
     if day < MIN_DAY:
-        raise HTTPException(status_code=422, detail="日期不能早于 2000-01-01")
+        raise ApiError(422, "DATE_TOO_OLD", "日期不能早于 2000-01-01")
     if day > date.today() + timedelta(days=1):
-        raise HTTPException(status_code=422, detail="不能记录未来的日期")
+        raise ApiError(422, "DATE_IN_FUTURE", "不能记录未来的日期")
 
 
 def _check_category(session: Session, category_id: int, tx_type: str) -> Category:
     cat = session.get(Category, category_id)
     if cat is None or cat.archived == 1:
-        raise HTTPException(status_code=422, detail="分类无效")
+        raise ApiError(422, "CATEGORY_INVALID", "分类无效")
     if cat.type != tx_type:
-        raise HTTPException(status_code=422, detail="分类与收支类型不符")
+        raise ApiError(422, "CATEGORY_TYPE_MISMATCH", "分类与收支类型不符")
     return cat
 
 
 def _check_tags(session: Session, tag_ids: list[int], user: User) -> list[int]:
-    ids = list(dict.fromkeys(tag_ids))  # 去重且保持顺序
+    ids = list(dict.fromkeys(tag_ids))
     if len(ids) > MAX_TAGS_PER_TX:
-        raise HTTPException(
-            status_code=422,
-            detail=f"每条流水最多 {MAX_TAGS_PER_TX} 个标签",
+        raise ApiError(
+            422, "TAGS_TOO_MANY", f"每条流水最多 {MAX_TAGS_PER_TX} 个标签"
         )
     if not ids:
         return []
@@ -59,7 +56,7 @@ def _check_tags(session: Session, tag_ids: list[int], user: User) -> list[int]:
         select(Tag.id).where(Tag.id.in_(ids), Tag.user_id == user.id)
     ).all()
     if len(found) != len(ids):
-        raise HTTPException(status_code=422, detail="标签无效或不属于当前用户")
+        raise ApiError(422, "TAG_INVALID", "标签无效或不属于当前用户")
     return ids
 
 
@@ -78,9 +75,7 @@ def _load_tags(session: Session, tx_ids: list[int]) -> dict[int, list[TagBrief]]
     return result
 
 
-def _serialize(
-    session: Session, txs: list[Transaction]
-) -> list[TransactionOut]:
+def _serialize(session: Session, txs: list[Transaction]) -> list[TransactionOut]:
     if not txs:
         return []
     cat_ids = {t.category_id for t in txs}
@@ -126,7 +121,7 @@ def _decode_cursor(cursor: str, sort: str) -> tuple:
             return int(left), tx_id
         return date.fromisoformat(left), tx_id
     except Exception:
-        raise HTTPException(status_code=400, detail="cursor 无效")
+        raise ApiError(400, "CURSOR_INVALID", "cursor 无效")
 
 
 def _month_range(month: str) -> tuple[date, date]:
@@ -136,11 +131,8 @@ def _month_range(month: str) -> tuple[date, date]:
         start = date(y, m, 1)
         end = date(y + (m == 12), (m % 12) + 1, 1) - timedelta(days=1)
     except Exception:
-        raise HTTPException(status_code=422, detail="month 格式应为 YYYY-MM")
+        raise ApiError(422, "MONTH_FORMAT_INVALID", "month 格式应为 YYYY-MM")
     return start, end
-
-
-# ---------------------------------------------------------------- 接口
 
 
 @router.get("", response_model=TransactionPage)
@@ -202,7 +194,6 @@ def list_transactions(
         else [Transaction.occurred_day.desc(), Transaction.id.desc()]
     )
 
-    # 页码模式
     if page is not None:
         page_size = size or limit
         total = session.exec(
@@ -222,23 +213,21 @@ def list_transactions(
             size=page_size,
         )
 
-    # 游标模式
     if cursor is not None:
         if sort == "amount":
             amount, tx_id = _decode_cursor(cursor, "amount")
-            conds.append(
-                tuple_(Transaction.amount, Transaction.id) < (amount, tx_id)
-            )
+            conds.append(tuple_(Transaction.amount, Transaction.id) < (amount, tx_id))
         else:
             day, tx_id = _decode_cursor(cursor, "date")
-            conds.append(
-                tuple_(Transaction.occurred_day, Transaction.id) < (day, tx_id)
-            )
+            conds.append(tuple_(Transaction.occurred_day, Transaction.id) < (day, tx_id))
 
     page_size = size or limit
     rows = list(
         session.exec(
-            select(Transaction).where(*conds).order_by(*order_cols).limit(page_size + 1)
+            select(Transaction)
+            .where(*conds)
+            .order_by(*order_cols)
+            .limit(page_size + 1)
         ).all()
     )
 
@@ -261,7 +250,7 @@ def get_transaction(
 ) -> TransactionOut:
     tx = session.get(Transaction, tid)
     if tx is None or tx.user_id != current.id or tx.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="流水不存在")
+        raise ApiError(404, "TRANSACTION_NOT_FOUND", "流水不存在")
     return _serialize(session, [tx])[0]
 
 
@@ -272,11 +261,7 @@ def create_transaction(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
-    """新建流水。
-
-    幂等：client_uuid 已存在时直接返回已有记录（200），
-    新建成功返回 201。
-    """
+    """新建流水；client_uuid 已存在时返回 200 + 已有记录。"""
     existing = session.exec(
         select(Transaction).where(
             Transaction.client_uuid == payload.client_uuid,
@@ -318,14 +303,13 @@ def create_transaction(
         session.commit()
     except IntegrityError:
         session.rollback()
-        # 并发下另一请求先插入了同一 client_uuid
         existing = session.exec(
             select(Transaction).where(Transaction.client_uuid == payload.client_uuid)
         ).first()
         if existing is not None:
             response.status_code = status.HTTP_200_OK
             return _serialize(session, [existing])[0]
-        raise HTTPException(status_code=409, detail="流水创建失败")
+        raise ApiError(409, "TRANSACTION_CREATE_FAILED", "流水创建失败")
     session.refresh(tx)
     response.status_code = status.HTTP_201_CREATED
     return _serialize(session, [tx])[0]
@@ -340,7 +324,7 @@ def update_transaction(
 ) -> TransactionOut:
     tx = session.get(Transaction, tid)
     if tx is None or tx.user_id != current.id or tx.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="流水不存在")
+        raise ApiError(404, "TRANSACTION_NOT_FOUND", "流水不存在")
 
     new_type = payload.type or tx.type
 
@@ -359,7 +343,6 @@ def update_transaction(
         _check_category(session, payload.category_id, new_type)
         tx.category_id = payload.category_id
     elif payload.type is not None:
-        # 只改类型时，原分类必须与新类型匹配
         _check_category(session, tx.category_id, new_type)
 
     if payload.tags is not None:
@@ -388,10 +371,10 @@ def delete_transaction(
     current: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> dict:
-    """软删除流水，重复删除仍返回 200（幂等）。"""
+    """软删除流水；重复删除仍返回 200（幂等）。"""
     tx = session.get(Transaction, tid)
     if tx is None or tx.user_id != current.id:
-        raise HTTPException(status_code=404, detail="流水不存在")
+        raise ApiError(404, "TRANSACTION_NOT_FOUND", "流水不存在")
 
     if tx.deleted_at is None:
         tx.deleted_at = now()

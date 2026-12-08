@@ -1,13 +1,14 @@
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
 from app.config import settings
 from app.db import get_session
 from app.deps import get_current_user
+from app.errors import ApiError
 from app.models import User
-from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
+from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
 from app.security import (
     burn_time,
     create_access_token,
@@ -18,13 +19,13 @@ from app.security import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=UserOut, status_code=201)
 def register(payload: RegisterIn, session: Session = Depends(get_session)) -> User:
     email = payload.email.strip().lower()
 
     exists = session.exec(select(User).where(User.email == email)).first()
     if exists:
-        raise HTTPException(status_code=409, detail="该邮箱已被注册")
+        raise ApiError(409, "EMAIL_TAKEN", "该邮箱已被注册")
 
     username = (payload.username or "").strip()
     if not username:
@@ -50,13 +51,13 @@ def login(payload: LoginIn, session: Session = Depends(get_session)) -> TokenOut
 
     if user is None:
         burn_time()
-        raise HTTPException(status_code=401, detail="邮箱或密码错误")
+        raise ApiError(401, "INVALID_CREDENTIALS", "邮箱或密码错误")
 
     if not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="邮箱或密码错误")
+        raise ApiError(401, "INVALID_CREDENTIALS", "邮箱或密码错误")
 
     if user.status != 1:
-        raise HTTPException(status_code=403, detail="账号已被禁用")
+        raise ApiError(403, "ACCOUNT_DISABLED", "账号已被禁用")
 
     token = create_access_token(user.id)
     return TokenOut(
