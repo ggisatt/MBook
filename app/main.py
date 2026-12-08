@@ -2,7 +2,7 @@ import logging
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 
 from app.api.auth import router as auth_router
 from app.api.categories import router as categories_router
@@ -52,3 +52,9 @@ async def log_requests(request: Request, call_next):
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    """浏览器自动请求的图标，返回空响应避免 404 噪音。"""
+    return Response(status_code=204)
