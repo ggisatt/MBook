@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, String
+from sqlalchemy import Column, DateTime, String
 from sqlmodel import Field, SQLModel
 
 from app.models.base import now
@@ -19,5 +19,9 @@ class Tag(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(index=True)
     name: str = Field(sa_column=Column(String(32), nullable=False))
-    created_at: datetime = Field(default_factory=now)
-    updated_at: datetime = Field(default_factory=now)
+    created_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )
+    updated_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )

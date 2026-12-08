@@ -10,7 +10,7 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
 按业务域分文件，与 api/ 下的路由一一对应：
 
     auth.py         认证：注册 / 登录 / 用户信息
-    category.py     （待建）分类
+    category.py     分类：新建 / 修改 / 输出
     transaction.py  （待建）流水
     stats.py        （待建）统计
 
@@ -21,10 +21,16 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
 """
 
 from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
+from app.schemas.category import CategoryIn, CategoryOut, CategoryUpdate
 
 __all__ = [
+    # auth
     "RegisterIn",
     "LoginIn",
     "TokenOut",
     "UserOut",
+    # category
+    "CategoryIn",
+    "CategoryUpdate",
+    "CategoryOut",
 ]

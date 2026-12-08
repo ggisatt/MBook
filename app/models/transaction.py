@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Column, String
+from sqlalchemy import BigInteger, Column, DateTime, String
 from sqlmodel import Field, SQLModel
 
 from app.models.base import now
@@ -25,6 +25,12 @@ class Transaction(SQLModel, table=True):
     occurred_day: date = Field(index=True)
     note: str | None = Field(default=None, max_length=255)
     client_uuid: str = Field(sa_column=Column(String(36), nullable=False))
-    created_at: datetime = Field(default_factory=now)
-    updated_at: datetime = Field(default_factory=now)
-    deleted_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )
+    updated_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )
+    deleted_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime, nullable=True)
+    )

@@ -13,6 +13,7 @@ def get_current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     session: Session = Depends(get_session),
 ) -> User:
+    """从 Authorization: Bearer <token> 解析出当前用户。"""
     if creds is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -24,7 +25,7 @@ def get_current_user(
     if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="令牌无效或已过期",
+            detail="登录已过期，请重新登录",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -36,4 +37,14 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    return user
+
+
+def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    """要求当前用户是管理员。"""
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="需要管理员权限",
+        )
     return user

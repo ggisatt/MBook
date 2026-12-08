@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Column, String
+from sqlalchemy import Column, DateTime, String
 from sqlmodel import Field, SQLModel
 
 from app.models.base import now
@@ -25,5 +25,9 @@ class Category(SQLModel, table=True):
     icon: str | None = Field(default=None, max_length=32)
     sort: int = Field(default=0)
     archived: int = Field(default=0)
-    created_at: datetime = Field(default_factory=now)
-    updated_at: datetime = Field(default_factory=now)
+    created_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )
+    updated_at: datetime = Field(
+        default_factory=now, sa_column=Column(DateTime, nullable=False)
+    )
