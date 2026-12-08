@@ -11,7 +11,8 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
 
     auth.py         认证：注册 / 登录 / 用户信息
     category.py     分类：新建 / 修改 / 输出
-    transaction.py  （待建）流水
+    tag.py          标签：新建 / 输出
+    transaction.py  流水：新建 / 修改 / 输出 / 分页
     stats.py        （待建）统计
 
 新增接口时
@@ -22,6 +23,15 @@ schemas 对应 JSON 契约，只暴露允许客户端看到的内容。
 
 from app.schemas.auth import LoginIn, RegisterIn, TokenOut, UserOut
 from app.schemas.category import CategoryIn, CategoryOut, CategoryUpdate
+from app.schemas.tag import TagIn, TagOut
+from app.schemas.transaction import (
+    CategoryBrief,
+    TagBrief,
+    TransactionIn,
+    TransactionOut,
+    TransactionPage,
+    TransactionUpdate,
+)
 
 __all__ = [
     # auth
@@ -33,4 +43,14 @@ __all__ = [
     "CategoryIn",
     "CategoryUpdate",
     "CategoryOut",
+    # tag
+    "TagIn",
+    "TagOut",
+    # transaction
+    "TransactionIn",
+    "TransactionUpdate",
+    "TransactionOut",
+    "TransactionPage",
+    "CategoryBrief",
+    "TagBrief",
 ]
